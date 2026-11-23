@@ -165,10 +165,12 @@ sub fit-width(@widths, $width is copy) {
     @widths;
 }
 
+#| This follow github rules for converting section names to anchors
 sub dest-name(Str:D $_) {
     .trim
-    .subst(/\s+/, '_', :g)
-    .subst('#', '', :g);
+    .lc
+    .subst(/\s/, '-', :g)
+    .subst(/<-[\w\-]>/, '', :g);
 }
 
 method !table-row(@row, @widths, :@border!, Bool :$header, :$indent = self!indent) {
