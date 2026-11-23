@@ -171,54 +171,58 @@ sub dest-name(Str:D $_) {
     .subst('#', '', :g);
 }
 
-method !table-row(@row, @widths, :@border!, Bool :$header) {
+method !table-row(@row, @widths, :@border!, Bool :$header, :$indent = self!indent) {
     if +@row -> \cols {
-        my @overflow;
-        # simple fixed column widths, for now
-        self!gfx;
-        my $tab = self!indent;
-        my $row-height = 0;
-        my $height = $!ty - $!margin-bottom;
-        my $head-space = $.line-height - $.font-size;
+        self!style: :lines-before(3), {
+            my @overflow;
+            # simple fixed column widths, for now
+            self!gfx;
+            my $row-height = 0;
+            my $height = $!ty - self!bottom();
+            my $head-space = $.line-height - $.font-size;
+            my $tab = $indent;
 
-        for ^cols {
-            my Numeric $width = @widths[$_];
-            my Pair $row = @row[$_] // next;
+            for ^cols -> $col {
+                my Numeric $width = @widths[$col];
 
-            if $row.value -> $tb is copy {
-                my $*tag = $row.key;
-                if $tb.width > $width || $tb.height > $height {
-                    $tb .= clone: :$width, :$height;
-                }
-                self!mark: {
-                    $!gfx.print: $tb, :position[$tab, $!ty];
-                    if $header {
-                        # draw underline
-                        my $y = $!ty + $tb.underline-position - $head-space;
-                        self!tag: Artifact, {
-                            self!draw-line: $tab, $y, $tab + $width;
+                if @row[$col] -> $row {
+                    if $row.value -> $tb is copy {
+                        my $*tag = $row.key;
+                        if $tb.width > $width || $tb.height > $height {
+                            # resize
+                            $tb .= clone: :$width, :$height;
+                        }
+                        self!mark: {
+                            $!gfx.print: $tb, :position[$tab, $!ty];
+                            if $header {
+                                # draw underline
+                                my $y = $!ty + $tb.underline-position - $head-space;
+                                self!tag: Artifact, {
+                                    self!draw-line: $tab, $y, $tab + $width;
+                                }
+                            }
+                        }
+                        given $tb.content-height {
+                            $row-height = $_ if $_ > $row-height;
+                        }
+                        if $tb.overflow -> $overflow {
+                            my $text = $overflow.join;
+                            @overflow[$col] = $row.key => $tb.clone: :$text, :$width, :height(0);
                         }
                     }
                 }
-                given $tb.content-height {
-                    $row-height = $_ if $_ > $row-height;
-                }
-                if $tb.overflow -> $overflow {
-                    my $text = $overflow.join;
-                    @overflow[$_] = $row.key => $tb.clone: :$text, :$width, :height(0);
-                }
+
+                $tab += $width + @border[0];
             }
-            $tab += $width + @border[0];
-        }
-        if @overflow {
-            # continue table on next page
-            self!style: :lines-before(3), {
-                self!table-row(@overflow, @widths, :@border, :$header);
+            if @overflow {
+                # unable to fit this row on current page; continue on next page
+                self!new-page;
+                self!table-row(@overflow, @widths, :@border, :!header, :$indent);
             }
-        }
-        else {
-            $!ty -= $row-height + @border[1];
-            $!ty -= $head-space if $header;
+            else {
+                $!ty -= $row-height + @border[1];
+                $!ty -= $head-space if $header;
+            }
         }
     }
 }
@@ -587,6 +591,7 @@ method print(Str $text, Bool :$nl, |c) {
     my $gfx = self!gfx;
     my PDF::Content::Text::Box $tb = self!text-box: $text, |c;
     my Pair $pos = self!text-position();
+    my $indent = $!indent;
 
     {
         temp $*tag;
@@ -622,6 +627,7 @@ method print(Str $text, Bool :$nl, |c) {
         my $in-code-block = $!code-start-y.defined;
         self!new-page;
         $!code-start-y = $!ty if $in-code-block;
+        $!indent = $indent;
         self.print($tb.overflow.join, :$nl);
     }
 }
@@ -659,9 +665,8 @@ method !style(&codez, Numeric :$indent, Str :tag($name), :%atts, Bool :$block is
 method !ast2dest(@content, Str :$name) {
     $.ast2pdf(@content);
 
-    my $y0 := $!ty;
     my \y = $!ty;
-    my \h = max(y - $y0, $!last-chunk-height);
+    my \h = ($!last-chunk-height || $.font-size) * $.leading;
     my DestRef $ = self!make-dest: :$name, :fit(FitBoxHoriz), :top(y+h);
 }
 
