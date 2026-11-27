@@ -165,8 +165,15 @@ sub fit-width(@widths, $width is copy) {
     @widths;
 }
 
-#| This follow github rules for converting section names to anchors
+#| RakuDoc rules for converting section names to anchors
 sub dest-name(Str:D $_) {
+    .trim
+    .subst(/\s+/, '_', :g)
+    .subst('#', '', :g);
+}
+
+#| This follow github rules for converting markdown section names to anchors
+sub md-dest-name(Str:D $_) {
     .trim
     .lc
     .subst(/\s/, '-', :g)
@@ -354,10 +361,8 @@ multi method ast2pdf('Code', @content, *%atts where .<Placement> ~~ 'Block') {
 }
 
 multi method ast2pdf('Span', @content, :role($)! where 'Index', :$Terms) {
-  if @content.&text-content(:inline) -> $term {
-        my Str $name = $term.&dest-name;
-
-        my DestRef $dest = self!ast2dest(@content, :$name);
+  if @content.&text-content(:inline) -> Str:D $term {
+        my DestRef $dest = self!ast2dest(@content, $term);
         my PDF::StructElem $SE = $*tag.cos;
         my %ref = %{ :$dest, :$SE  };
         my @terms = .split('|') with $Terms;
@@ -664,12 +669,14 @@ method !style(&codez, Numeric :$indent, Str :tag($name), :%atts, Bool :$block is
     $rv;
 }
 
-method !ast2dest(@content, Str :$name) {
+method !ast2dest(@content, Str $_) {
+    my $name = .&dest-name;
+    my @alias = (.&md-dest-name, ).grep: { $_ ne $name } ;
     $.ast2pdf(@content);
 
     my \y = $!ty;
     my \h = ($!last-chunk-height || $.font-size) * $.leading;
-    my DestRef $ = self!make-dest: :$name, :fit(FitBoxHoriz), :top(y+h);
+    my $ = self!make-dest: :$name, :@alias, :fit(FitBoxHoriz), :top(y+h);
 }
 
 method !heading(@content is copy, Level:D :$level!, Bool :$toc = True, ) {
@@ -678,8 +685,7 @@ method !heading(@content is copy, Level:D :$level!, Bool :$toc = True, ) {
 
     if $!contents && $toc {
         # Register in table of contents
-        my $name = $Title.&dest-name;
-        my DestRef $dest = self!ast2dest(@content, :$name);
+        my DestRef $dest = self!ast2dest(@content, $Title);
         my PDF::StructElem $SE = $*tag.cos;
         self.add-toc-entry: { :$Title, :$dest, :$SE  }, :$level;
     }
@@ -719,9 +725,6 @@ method !finish-code {
 }
 
 method !code(@contents is copy) {
-    use PDF::COS::Name;
-    sub prefix:</>($s) { PDF::COS::Name.COERCE($s) };
-
     @contents.pop if @contents.tail ~~ "\n";
 
     self!gfx;

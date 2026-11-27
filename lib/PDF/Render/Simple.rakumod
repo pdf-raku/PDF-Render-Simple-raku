@@ -158,7 +158,7 @@ sub categorize-alphabetically(%index) {
 
 method lang is rw { $!pdf.catalog.Lang; }
 
-my subset XMLish where .isa("LibXML::Elems");
+my subset XMLish where .isa("LibXML::Elem");
 
 multi method render(::?CLASS:U: $data, |c) {
     self.new(|c).render($data);
